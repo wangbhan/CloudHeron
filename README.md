@@ -32,7 +32,7 @@ Nginx、FastAPI 和 PostgreSQL 分开运行。支持单独启动 PostgreSQL 或�
 
 脚本先推送 `origin/main`，推送成功后才通过 SSH 连接 `yeziyun` 并执行 `/root/CloudHeron/sync.sh`。远端脚本以 fast-forward 方式更新代码，随后重建 Docker 镜像并等待服务健康。只重新触发远端同步可运行 `./deploy/push-and-sync.sh --sync-only`。
 
-如需覆盖默认目标，可设置 `CLOUDHERON_DEPLOY_HOST`、`CLOUDHERON_PUSH_REMOTE` 或 `CLOUDHERON_DEPLOY_BRANCH`。SSH 必须支持非交互密钥登录，远端同步脚本必须可执行。
+如需覆盖默认目标，可设置 `CLOUDHERON_DEPLOY_HOST`、`CLOUDHERON_PUSH_REMOTE` 或 `CLOUDHERON_DEPLOY_BRANCH`。SSH 必须支持非交互密钥登录，远端同步脚本必须可执行。在 macOS 上，如果终端没有设置 `HTTPS_PROXY`，脚本会自动读取当前系统 HTTPS 代理用于 Git 推送；显式设置的代理始终优先。
 
 ## 账号与团队
 
