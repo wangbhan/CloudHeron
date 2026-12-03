@@ -22,6 +22,18 @@ cd /Users/bohan/work/AI漫剧
 
 Nginx、FastAPI 和 PostgreSQL 分开运行。支持单独启动 PostgreSQL 或连接已有 PG，可配置私有云桶，也提供本机持久 S3 服务。 准备 `.env.docker` 后，执行 `./deploy/start.sh` 启动，执行 `./deploy/stop.sh` 停止并保留数据卷。 [Docker 启动、备份与验证](docs/release/DOC-REL-012-Docker分离部署.md)
 
+### 推送后更新叶子云
+
+在 `main` 分支完成提交和测试后运行：
+
+```sh
+./deploy/push-and-sync.sh
+```
+
+脚本先推送 `origin/main`，推送成功后才通过 SSH 连接 `yeziyun` 并执行 `/root/CloudHeron/sync.sh`。远端脚本以 fast-forward 方式更新代码，随后重建 Docker 镜像并等待服务健康。只重新触发远端同步可运行 `./deploy/push-and-sync.sh --sync-only`。
+
+如需覆盖默认目标，可设置 `CLOUDHERON_DEPLOY_HOST`、`CLOUDHERON_PUSH_REMOTE` 或 `CLOUDHERON_DEPLOY_BRANCH`。SSH 必须支持非交互密钥登录，远端同步脚本必须可执行。
+
 ## 账号与团队
 
 登录页支持注册个人账号。注册完成后可通过邀请码加入团队。首次部署的第一位注册者在登录后创建团队，现有部署继续沿用原团队和账号。未入队的账号显示加入团队入口。 [登录和邀请说明](docs/development/DOC-DEV-019-个人注册与团队邀请.md)

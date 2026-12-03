@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
 const registration=source.split('\n').find(line=>line.trim().startsWith("if($('#chat-form'))"));
-function harness(transport){const error={textContent:''},form={querySelector:()=>error},prompt={value:'synthetic prompt'},feed={innerHTML:''};const $=s=>s==='#chat-form'?form:s==='#chat-prompt'?prompt:s==='#chat-feed'?feed:{};const state={c:{id:'c',can_edit:true},chatAgent:'prompt',chatModel:'m',chatSkills:[]};const keys=[];let polls=0;const api=async(...a)=>{if(a[1]==='POST')keys.push(a[3].headers['Idempotency-Key']);return transport(...a);};new Function('$','state','captureChatSettings','api','readApiOptions','chatFeed','schedulePoll','documentUI','attachmentUI',registration)($,state,()=>{},api,()=>({}),()=>'',()=>polls++,{validate(){}},{refresh(){}});return{state,prompt,error,keys,get polls(){return polls;},send:async()=>{const b={disabled:false};await form.onsubmit({preventDefault(){},submitter:b,target:form});return b;}};}
+const clearRegistration=source.split('\n').find(line=>line.startsWith('function clearSentChatReferences'));
+const referenceRegistration=source.split('\n').find(line=>line.startsWith('function chatMessageReferences'));
+const restoreRegistration=source.split('\n').find(line=>line.startsWith('function restoreChatSettings'));
+function harness(transport,{agent='prompt',assets=[]}={}){const error={textContent:''},form={querySelector:()=>error},prompt={value:'synthetic prompt'},feed={innerHTML:''};const $=s=>s==='#chat-form'?form:s==='#chat-prompt'?prompt:s==='#chat-feed'?feed:{};const state={c:{id:'c',can_edit:true},chatAgent:agent,chatModel:'m',chatSkills:[],chatAssets:[...assets],chatAsset:assets[0]||'',chatConfigs:{['c/'+agent]:{chatAssets:[...assets],chatAsset:assets[0]||''}}};const keys=[];let polls=0,redraws=0;const api=async(...a)=>{if(a[1]==='POST')keys.push(a[3].headers['Idempotency-Key']);return transport(...a);};const clearSentChatReferences=new Function('state','redrawChatReferences',clearRegistration+';return clearSentChatReferences;')(state,()=>redraws++);new Function('$','state','captureChatSettings','api','readApiOptions','chatFeed','schedulePoll','documentUI','attachmentUI','clearSentChatReferences',registration)($,state,()=>{},api,()=>({}),()=>'',()=>polls++,{validate(){}},{refresh(){}},clearSentChatReferences);return{state,prompt,error,keys,get polls(){return polls;},get redraws(){return redraws;},send:async()=>{const b={disabled:false};await form.onsubmit({preventDefault(){},submitter:b,target:form});return b;}};}
 test('对话请求受理状态未知时保留输入并重用同一幂等键',async()=>{const h=harness(async()=>{throw Error('network');});await h.send();await h.send();assert.equal(h.prompt.value,'synthetic prompt');assert.equal(h.keys[0],h.keys[1]);h.prompt.value='changed';await h.send();assert.notEqual(h.keys[1],h.keys[2]);});
 test('对话已受理但刷新失败仍锁定按钮并查询原任务',async()=>{const h=harness(async(path,method)=>{if(method==='POST')return{id:'j',status:'queued'};throw Error('read failed');});const b=await h.send();assert(b.disabled);assert.equal(h.state.c.job.id,'j');assert.equal(h.prompt.value,'');assert.equal(h.polls,1);assert.match(h.error.textContent,/任务已提交/);});
 
@@ -12,4 +15,34 @@ test('首次读取时任务已完成也恢复发送按钮',async()=>{
   const button=await h.send();
   assert.equal(button.disabled,false);
   assert.equal(button.textContent,'发送并整理');
+});
+
+test('图片任务受理后清空输入区的参考图草稿',async()=>{
+  const h=harness(async(path,method)=>method==='POST'?{id:'j',status:'queued'}:{id:'c',can_edit:true,messages:[],job:{id:'j',status:'completed'}},{agent:'image',assets:['asset-1']});
+  await h.send();
+  assert.deepEqual(h.state.chatAssets,[]);
+  assert.equal(h.state.chatAsset,'');
+  assert.deepEqual(h.state.chatConfigs['c/image'].chatAssets,[]);
+  assert.equal(h.redraws,1);
+});
+
+test('用户消息显示已发送参考图，助手消息不重复显示',()=>{
+  const state={assets:[{id:'asset-1',name:'角色参考.png'}]};
+  const render=new Function('state','escape','preview',referenceRegistration+';return chatMessageReferences;')(state,String,id=>`<img data-id="${id}">`);
+  assert.match(render({role:'user',config:{asset_ids:['asset-1']}}),/message-reference/);
+  assert.match(render({role:'user',config:{asset_ids:['asset-1']}}),/data-id="asset-1"/);
+  assert.equal(render({role:'assistant',config:{asset_ids:['asset-1']}}),'');
+});
+
+test('重新打开对话不回填上一轮参考图，失败恢复时才回填',()=>{
+  const message={role:'user',config:{agent:'image',model_id:'model-1',asset_ids:['asset-1'],kind:'image',skill_ids:[],size:'1024x1024'},text:'继续创作'};
+  const open=restoreReferences=>{
+    const state={activeChat:null,nextChatAgent:null,testWorkspace:null,chatConfigs:{}};
+    const restoreAgentDraft=()=>Object.assign(state,state.chatConfigs['c/image']);
+    const restore=new Function('state','restoreAgentDraft',restoreRegistration+';return restoreChatSettings;')(state,restoreAgentDraft);
+    restore({id:'c',messages:[message]},restoreReferences);
+    return state;
+  };
+  assert.deepEqual(open(false).chatAssets,[]);
+  assert.deepEqual(open(true).chatAssets,['asset-1']);
 });
