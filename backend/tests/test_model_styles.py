@@ -12,7 +12,8 @@ PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42m
 VIDEO=b'\x00\x00\x00\x18ftypisom000000000000'
 
 def spec(style,kind,**extra):
-    return model_spec({'interface_style':style,'provider':'任意厂商','model':'custom-model-2027/A','base_url':'http://fixture.local'+('' if style=='minimax_v2' else '/v1'),'capabilities':[kind],**extra})
+    suffix='/api/v3' if style=='seedance_ark' else '' if style=='minimax_v2' else '/v1'
+    return model_spec({'interface_style':style,'provider':'任意厂商','model':'custom-model-2027/A','base_url':'http://fixture.local'+suffix,'capabilities':[kind],**extra})
 
 @pytest.mark.parametrize('style,kind',[(s['id'],c) for s in STYLES if s['id']!='legacy' for c in s['capabilities'] if c in ('text','image','video')])
 def test_model_name_never_derived_from_interface(style,kind):
@@ -38,6 +39,10 @@ def native(monkeypatch):
         path=req.url.path;body=json.loads(req.content) if req.content else None
         received.append((req.method,str(req.url),body,dict(req.headers)))
         if mode['value']=='business_error': return httpx.Response(200,json={'base_resp':{'status_code':1004,'status_msg':'fixture-secret authentication'}})
+        if path=='/api/v3/contents/generations/tasks' and req.method=='POST': return httpx.Response(200,json={'id':'task_seedance'})
+        if path=='/api/v3/contents/generations/tasks/task_seedance':
+            if mode['value']=='seedance_failed': return httpx.Response(200,json={'id':'task_seedance','status':'failed','error':{'message':'fixture-secret rejected'}})
+            return httpx.Response(200,json={'id':'task_seedance','status':'succeeded','content':{'video_url':'http://fixture.local/media.mp4'}})
         if path=='/v1/image_generation': return httpx.Response(200,json={'data':{'image_base64':[base64.b64encode(PNG).decode()]},'base_resp':{'status_code':0}})
         if path in ('/v1/video_generation','/v2/video_generation'): return httpx.Response(200,json={'task_id':'task_custom'})
         if path=='/v1/query/video_generation':
@@ -56,7 +61,7 @@ def native(monkeypatch):
     client=httpx.Client;transport=httpx.MockTransport(handler)
     monkeypatch.setattr(httpx,'Client',lambda **kw:client(transport=transport,**kw))
     def save(data,kind): saved.append((data,kind));return 'asset_'+str(len(saved))
-    adapter=Provider(SimpleNamespace(model_timeout=1,model_check_timeout=1,poll_seconds=.001),vault,SimpleNamespace(read=lambda _:PNG),save)
+    adapter=Provider(SimpleNamespace(model_timeout=1,model_check_timeout=1,poll_seconds=.001),vault,SimpleNamespace(read=lambda _:PNG,url=lambda _:'https://cdn.example/reference.mp4'),save)
     def model(style,kind,**extra):return {'spec':spec(style,kind,**extra),'secret':vault.encrypt('fixture-secret')}
     return adapter,model,received,saved,mode
 
@@ -100,3 +105,35 @@ def test_minimax_text_and_non_generation_probe(native):
     # V2's root base URL still probes the documented v1 model-list route.
     result=p.check(m('minimax_v2','video'));assert result['status']=='warning'
     assert got[-1][1]=='http://fixture.local/v1/models'
+
+def test_seedance_ark_native_content_task_and_download(native):
+    p,m,got,saved,mode=native
+    model=m('seedance_ark','video',capabilities=['video','video_reference'],extra={'generate_audio':False,'watermark':True})
+    image={'mime':'image/png','file':'image'};video={'mime':'video/mp4','file':'video'}
+    assert p.generate(model,'video','云海运镜',[image,video],{'size':'1280x720','seconds':6,'aspect_ratio':'16:9'})==['asset_1']
+    method,url,body,headers=got[0]
+    assert method=='POST' and url=='http://fixture.local/api/v3/contents/generations/tasks'
+    assert body['model']=='custom-model-2027/A' and body['duration']==6
+    assert body['resolution']=='720p' and body['ratio']=='16:9'
+    assert body['generate_audio'] is False and body['watermark'] is True
+    assert body['content'][0]=={'type':'text','text':'云海运镜'}
+    assert body['content'][1]['role']=='reference_image' and body['content'][1]['image_url']['url'].startswith('data:image/png;base64,')
+    assert body['content'][2]=={'type':'video_url','video_url':{'url':'https://cdn.example/reference.mp4'},'role':'reference_video'}
+    assert got[1][:2]==('GET','http://fixture.local/api/v3/contents/generations/tasks/task_seedance')
+    assert saved==[(VIDEO,'video')] and headers['authorization']=='Bearer fixture-secret'
+
+def test_seedance_ark_first_and_last_frame_roles(native):
+    p,m,got,saved,mode=native;model=m('seedance_ark','video')
+    ref={'mime':'image/png','file':'image'}
+    p.generate(model,'video','首尾帧',[ref,ref],{'seconds':5})
+    assert [item['role'] for item in got[0][2]['content'][1:]]==['first_frame','last_frame']
+
+def test_seedance_ark_failure_and_parameter_validation(native):
+    p,m,got,saved,mode=native;model=m('seedance_ark','video')
+    mode['value']='seedance_failed'
+    with pytest.raises(ValueError,match='Seedance Ark 视频失败') as exc:p.generate(model,'video','失败',[],{'seconds':5})
+    assert 'fixture-secret' not in str(exc.value)
+    mode['value']='ok'
+    with pytest.raises(ValueError,match='不支持'):p.generate(model,'video','参数',[],{'seconds':5,'seed':1})
+    with pytest.raises(ValueError,match='整数秒'):p.generate(model,'video','参数',[],{'seconds':5.5})
+    with pytest.raises(ValueError,match='mp4'):p.generate(m('seedance_ark','video',extra={'output_format':'mov'}),'video','格式',[],{'seconds':5})

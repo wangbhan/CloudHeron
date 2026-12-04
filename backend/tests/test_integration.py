@@ -424,7 +424,7 @@ def test_vllm_omni_video_frames_reference_and_extensions(env):
 
 def test_model_style_catalog_names_permissions_and_preserved_key(env):
     c=env['client'];styles=c.get('/api/model-styles');assert styles.status_code==200
-    assert {'openai','anthropic','minimax','minimax_v2','vllm_omni'}<={s['id'] for s in styles.json()}
+    assert {'openai','anthropic','minimax','minimax_v2','vllm_omni','seedance_ark'}<={s['id'] for s in styles.json()}
     spec={'interface_style':'minimax','provider':'My Provider','base_url':env['spec']['base_url'],'model':'custom/new-ID','capabilities':['text']}
     r=c.post('/api/models',json={'name':'解耦配置','spec':spec,'api_key':'fixture-secret'});assert r.status_code==201,r.text
     model=r.json();assert model['spec']['model']=='custom/new-ID';assert model['spec']['provider']=='My Provider';assert model['spec']['protocol']=='MiniMax'
@@ -437,8 +437,10 @@ def test_model_style_catalog_names_permissions_and_preserved_key(env):
     assert env['viewer'].post('/api/models',json={'name':'bad','spec':spec}).status_code==403
     for bad in ({'interface_style':'unknown'},{'interface_style':'anthropic','capabilities':['image']}, {'interface_style':'minimax','capabilities':['video_reference','video']}):
         assert c.post('/api/models',json={'name':'bad','spec':spec|bad}).status_code==400
-    for style,cap in [('minimax','image'),('minimax','video'),('minimax_v2','video')]:
-        added=c.post('/api/models',json={'name':style+' '+cap,'spec':spec|{'interface_style':style,'capabilities':[cap],'model':'unlisted-2028-model'}});assert added.status_code==201,added.text
+    for style,cap in [('minimax','image'),('minimax','video'),('minimax_v2','video'),('seedance_ark','video')]:
+        style_spec=spec|{'interface_style':style,'capabilities':[cap],'model':'unlisted-2028-model'}
+        if style=='seedance_ark': style_spec['base_url']=env['spec']['base_url'].removesuffix('/v1')+'/api/v3'
+        added=c.post('/api/models',json={'name':style+' '+cap,'spec':style_spec});assert added.status_code==201,added.text
     assert c.get('/api/models').status_code==200
 
 def creation(env,kind='image',count=3,manual=False):

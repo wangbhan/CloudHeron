@@ -180,6 +180,9 @@ class Provider:
         if (kind=='image' and spec.get('image_style')=='minimax') or (kind=='video' and spec.get('video_style') in ('minimax','minimax_v2')):
             from .models.minimax import generate
             return generate(self,m,kind,prompt,refs,params)
+        if kind=='video' and spec.get('video_style')=='seedance_ark':
+            from .models.seedance import generate
+            return generate(self,m,prompt,refs,params)
         omni=kind=='video' and spec.get('video_style','vllm_omni' if spec.get('protocol')=='vLLM-Omni' else 'openai')=='vllm_omni'
         body={**request_options(kind,params,spec),'model':spec['model'],'prompt':prompt}
         if params.get('size'): body['size']=params['size']

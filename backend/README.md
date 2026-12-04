@@ -81,4 +81,4 @@ DEV_STORAGE=external默认使用配置的外部依赖；DEV_STORAGE=moto仅允�
 
 ## v0.3.0 模型领域模块
 
-`GET /api/model-styles`提供接口风格目录。厂商provider、接口interface_style、模型model独立；模型名无固定列表。支持MiniMax原生图片、视频V1/V2，旧配置兼容。`./start.sh reload`（项目根目录）仅重载API并保持PG和当前Moto进程。
+`GET /api/model-styles`提供接口风格目录。厂商provider、接口interface_style、模型model独立；模型名无固定列表。支持MiniMax原生图片、视频V1/V2和火山方舟 Seedance 原生 `content[]` 异步任务，旧配置兼容。Seedance 使用以 `/api/v3` 或 `/v3` 结尾的 Base URL，`model` 可填写 `doubao-seedance-*` 或 `ep-*`。`./start.sh reload`（项目根目录）仅重载API并保持PG和当前Moto进程。
