@@ -46,3 +46,9 @@ def test_openapi_explicit_paths_and_secrets():
 def test_postgres_required_and_explicit_cors():
     with pytest.raises(ValueError): Settings(database_url='sqlite:///file',vault_key_b64='x',s3_bucket='qa')
     with pytest.raises(ValueError): Settings(database_url='postgresql://localhost/test',vault_key_b64='x',s3_bucket='qa',cors_origins=['*'])
+
+def test_model_timeout_covers_long_video_generation():
+    values={'database_url':'postgresql://localhost/test','vault_key_b64':'x','s3_bucket':'qa','_env_file':None}
+    assert Settings(**values).model_timeout==900
+    assert Settings(**values,model_timeout=1800).model_timeout==1800
+    with pytest.raises(ValueError): Settings(**values,model_timeout=1801)

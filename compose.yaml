@@ -40,6 +40,7 @@ services:
       CORS_ORIGINS: "${CORS_ORIGINS:-[]}"
       WORKERS: "${WORKERS:-2}"
       MAX_PENDING_PER_USER: "${MAX_PENDING_PER_USER:-10}"
+      MODEL_TIMEOUT: "${MODEL_TIMEOUT:-900}"
       FORWARDED_ALLOW_IPS: "*"
     restart: unless-stopped
     stop_grace_period: 35m

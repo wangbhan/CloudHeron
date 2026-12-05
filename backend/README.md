@@ -65,7 +65,7 @@ cd /Users/bohan/work/AI漫剧/backend
 
 ## 运行约束
 
-`/api/health` 检查数据库，`/api/ready` 同时检查数据库及桶；`/api/system/status` 仅管理员可查看并发与排队数量。SIGTERM 等当前任务结束，不再领取排队任务；重启接续 queued，已中断 running 标为失败，不自动重复付费调用。持有执行器锁的 PostgreSQL 连接丢失时停止领取与新提交，ready 返回503，需重启服务恢复。模型超时默认 180 秒，异步视频轮询上限 30 分钟，停止可能等待当前调用完成。
+`/api/health` 检查数据库，`/api/ready` 同时检查数据库及桶；`/api/system/status` 仅管理员可查看并发与排队数量。SIGTERM 等当前任务结束，不再领取排队任务；重启接续 queued，已中断 running 标为失败，不自动重复付费调用。持有执行器锁的 PostgreSQL 连接丢失时停止领取与新提交，ready 返回503，需重启服务恢复。模型请求与媒体下载超时默认 900 秒，可通过 `MODEL_TIMEOUT` 调整（最大 1800 秒）；异步视频轮询上限 30 分钟，停止可能等待当前调用完成。
 
 生产通过 HTTPS 反向代理同源提供前端和 `/api`，设置 `COOKIE_SECURE=true`。独立前端使用明确的 `CORS_ORIGINS` JSON 数组、携带 Cookie 和保护头；当前前端使用相对 `/api`，推荐代理保持同源。生产数据库、桶和 Vault 密钥分别备份，云桶启用持久存储和供应商权限策略。
 

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     max_pending_per_user: int = Field(10, ge=1, le=100)
     poll_seconds: float = Field(2.5, gt=0, le=60)
     model_check_timeout: float = Field(10, ge=.05, le=15)
-    model_timeout: float = Field(180, gt=0, le=180)
+    model_timeout: float = Field(900, gt=0, le=1800)
     @field_validator('database_url')
     @classmethod
     def postgres_only(cls, v):
