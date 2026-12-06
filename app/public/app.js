@@ -153,7 +153,7 @@ function chatReferenceIds() {
 }
 function canUseChatAudio() {
   const model=state.models.find(item=>item.id===($('#chat-model')?.value??state.chatModel));
-  return state.chatAgent==='video'&&model?.spec.video_style==='seedance_ark'&&model.spec.capabilities.includes('video_reference');
+  return state.chatAgent==='video'&&model?.spec.video_style==='seedance_ark';
 }
 function chatReferencePreview(asset) {
   if(!asset)return '';
@@ -179,7 +179,7 @@ function chatReferencePanel() {
   const busy = state.referenceUpload || ['queued','running'].includes(state.c?.job?.status);
   return `<section class="chat-reference-panel" aria-label="生成参考">
     <input type="file" id="chat-reference-upload" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden ${!editable||busy?'disabled':''}>
-    ${state.chatAgent==='video'?`<input type="file" id="chat-audio-upload" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple hidden ${!editable||busy||!canUseChatAudio()?'disabled':''}>`:''}
+    ${state.chatAgent==='video'?`<input type="file" id="chat-audio-upload" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple hidden ${!editable||busy?'disabled':''}>`:''}
     <div class="chat-reference-list">${chatReferenceIds().map(id=>{
       const asset=state.assets.find(a=>a.id===id);
       return `<figure>${chatReferencePreview(asset)}<figcaption>${escape(asset?.name||'参考文件不可用')}</figcaption>${editable?btn('移除','chat-reference-remove','small',`data-id="${id}" ${busy?'disabled':''}`):''}</figure>`;
@@ -241,8 +241,8 @@ function bindReferenceUpload(input,kind) {
 function selectChatReferences() {
   captureChatSettings();
   const chat=state.c, agent=state.chatAgent, ids=chatReferenceIds();
-  const audioSupported=canUseChatAudio();
-  const assets=state.assets.filter(a=>a.mime.startsWith('image/')||(agent==='video'&&a.mime.startsWith('video/'))||(audioSupported&&a.mime.startsWith('audio/')));
+  const assets=state.assets.filter(a=>a.mime.startsWith('image/')||
+    (agent==='video'&&(a.mime.startsWith('video/')||a.mime.startsWith('audio/'))));
   modal('选择参考文件',`<div class="reference-picker">${assets.length?assets.map(a=>`<label><input type="checkbox" name="reference-assets" value="${escape(a.id)}" ${ids.includes(a.id)?'checked':''}>${a.mime.startsWith('audio/')?badge('音频'):preview(a.id)}<span>${escape(a.name)} · v${a.version}</span></label>`).join(''):'<p>资产库暂无可用文件，请在对话输入框旁上传参考素材。</p>'}</div>`,async(_,form)=>{
     if(state.c!==chat||state.chatAgent!==agent)throw Error('当前对话已变化，请重新选择');
     const selected=[...form.querySelectorAll('[name="reference-assets"]:checked')].map(el=>el.value);

@@ -131,7 +131,7 @@ def test_seedance_ark_first_and_last_frame_roles(native):
 @pytest.mark.parametrize('mime,wire_mime',[('audio/mpeg','audio/mp3'),('audio/wav','audio/wav')])
 def test_seedance_reference_audio_switches_image_to_reference_mode(native,mime,wire_mime):
     provider,model,received,_,_=native
-    ark=model('seedance_ark','video',capabilities=['video','video_reference'],model='doubao-seedance-2-0-fixture')
+    ark=model('seedance_ark','video',model='doubao-seedance-2-0-fixture')
     image={'mime':'image/png','file':'image'}
     audio={'mime':mime,'file':'audio'}
     audio_bytes=b'fixture audio'

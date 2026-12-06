@@ -32,14 +32,16 @@ export function createAttachmentMenu({state,$,icon,isDocumentUploading,chooseLib
     const image=$('#chat-reference-upload'),audio=$('#chat-audio-upload'),document=$('#chat-document-upload');
     const audioSupported=canUseAudio();
     if(image)image.disabled=Boolean(busy()||state.chatAgent==='prompt');
-    if(audio)audio.disabled=Boolean(busy()||!audioSupported);
+    if(audio)audio.disabled=Boolean(busy()||state.chatAgent!=='video');
     if(document)document.disabled=Boolean(busy());
     for(const item of menu.querySelectorAll('[data-attachment]')) {
       const type=item.dataset.attachment;
       if(type==='audio'){
         item.hidden=state.chatAgent!=='video';
-        item.disabled=Boolean(busy()||!audioSupported);
-        item.title=audioSupported?'':'请选择支持参考素材的 Seedance 视频模型';
+        item.disabled=Boolean(busy()||item.hidden);
+        item.querySelector('small').textContent=audioSupported
+          ?'MP3、WAV，单文件最多 15 MB'
+          :'MP3、WAV，最多 15 MB。生成时请选择支持音频参考的 Seedance 模型';
         continue;
       }
       const media=['image','library'].includes(type);

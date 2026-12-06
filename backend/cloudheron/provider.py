@@ -23,8 +23,8 @@ def validate_references(kind, refs, spec):
     if kind=='image' and refs and 'image_edit' not in caps: raise ValueError('所选图片模型未启用参考图片编辑能力，请在模型配置中启用')
     if kind=='video' and 'video' in media_types and 'video_reference' not in caps: raise ValueError('模型未启用参考视频能力')
     if 'audio' in media_types:
-        if kind!='video' or spec.get('video_style')!='seedance_ark' or 'video_reference' not in caps:
-            raise ValueError('参考音频需使用已启用参考能力的 Seedance 视频模型')
+        if kind!='video' or spec.get('video_style')!='seedance_ark':
+            raise ValueError('参考音频需使用支持音频参考的 Seedance 视频模型')
         if any(a['mime'].startswith('audio/') and a['mime'] not in ('audio/mpeg','audio/wav') for a in refs):
             raise ValueError('参考音频须为 MP3 或 WAV')
         if media_types=={'audio'} and spec.get('model','').startswith('doubao-seedance-2-0'):

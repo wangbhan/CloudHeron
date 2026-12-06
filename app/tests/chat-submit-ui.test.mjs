@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {createAttachmentMenu} from '../public/features/attachment-menu.js';
 const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
 const registration=source.split('\n').find(line=>line.trim().startsWith("if($('#chat-form'))"));
 const clearRegistration=source.split('\n').find(line=>line.startsWith('function clearSentChatReferences'));
@@ -36,6 +37,26 @@ test('用户消息显示已发送参考图，助手消息不重复显示',()=>{
     assert.match(html,/aria-label="预览 角色参考\.png"/);
   }
   assert.equal(render.chatMessageReferences({role:'assistant',config}),'');
+});
+
+test('视频对话未选模型时仍可打开参考音频文件选择器',()=>{
+  const state={c:{can_edit:true},chatAgent:'video'};
+  const hint={};
+  const item={dataset:{attachment:'audio'},querySelector:()=>hint};
+  const menu={querySelectorAll:()=>[item],matches:()=>false};
+  let picks=0;
+  const audio={click:()=>picks++};
+  const elements={'#chat-attachment-add':{focus(){}},'#chat-attachment-menu':menu,'#chat-audio-upload':audio};
+  const attachments=createAttachmentMenu({state,$:selector=>elements[selector],isDocumentUploading:()=>false,canUseAudio:()=>false});
+  attachments.bind();
+  assert.equal(item.disabled,false);
+  assert.match(hint.textContent,/生成时请选择/);
+  menu.onclick({target:{closest:()=>item}});
+  assert.equal(picks,1);
+  state.c.job={status:'running'};
+  attachments.refresh();
+  assert.equal(item.disabled,true);
+  assert.equal(audio.disabled,true);
 });
 
 test('视频对话上传 WAV 时保存为音频资产并加入当前参考草稿',async()=>{
