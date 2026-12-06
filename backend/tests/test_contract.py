@@ -5,10 +5,21 @@ from cloudheron.domain import workflow,OPTIONS,options,copy_template,TEMPLATES,r
 from cloudheron.security import password,verify,Vault
 from cloudheron.config import Settings
 from cloudheron.main import create_app
+from cloudheron.storage import sniff
 
 def test_password_and_vault():
     value='fixture-password-123';encoded=password(value);assert verify(value,encoded);assert not verify('wrong',encoded)
     vault=Vault(base64.b64encode(b'k'*32).decode());secret=vault.encrypt('fixture-model-secret');assert vault.decrypt(secret)=='fixture-model-secret';assert vault.decrypt('')==''
+
+@pytest.mark.parametrize('data,mime', [
+    (b'RIFF\x24\x00\x00\x00WAVEfmt ', 'audio/wav'),
+    (b'ID3\x04\x00\x00\x00\x00\x00\x00', 'audio/mpeg'),
+    (b'\xff\xfb\x90\x64' + bytes(16), 'audio/mpeg'),
+])
+def test_audio_upload_signatures(data,mime):
+    assert sniff(data,mime)==mime
+    with pytest.raises(HTTPException,match='文件格式与内容不符'):
+        sniff(data,'image/png')
 
 @pytest.mark.parametrize('key', ['REPLACE_VAULT_KEY', base64.b64encode(b'k' * 31).decode()])
 def test_vault_reports_invalid_configuration_without_the_value(key):

@@ -4,7 +4,6 @@ import {readFile} from 'node:fs/promises';
 const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
 const registration=source.split('\n').find(line=>line.trim().startsWith("if($('#chat-form'))"));
 const clearRegistration=source.split('\n').find(line=>line.startsWith('function clearSentChatReferences'));
-const referenceRegistration=source.split('\n').find(line=>line.startsWith('function chatMessageReferences'));
 const restoreRegistration=source.split('\n').find(line=>line.startsWith('function restoreChatSettings'));
 function harness(transport,{agent='prompt',assets=[]}={}){const error={textContent:''},form={querySelector:()=>error},prompt={value:'synthetic prompt'},feed={innerHTML:''};const $=s=>s==='#chat-form'?form:s==='#chat-prompt'?prompt:s==='#chat-feed'?feed:{};const state={c:{id:'c',can_edit:true},chatAgent:agent,chatModel:'m',chatSkills:[],chatAssets:[...assets],chatAsset:assets[0]||'',chatConfigs:{['c/'+agent]:{chatAssets:[...assets],chatAsset:assets[0]||''}}};const keys=[];let polls=0,redraws=0;const api=async(...a)=>{if(a[1]==='POST')keys.push(a[3].headers['Idempotency-Key']);return transport(...a);};const clearSentChatReferences=new Function('state','redrawChatReferences',clearRegistration+';return clearSentChatReferences;')(state,()=>redraws++);new Function('$','state','captureChatSettings','api','readApiOptions','chatFeed','schedulePoll','documentUI','attachmentUI','clearSentChatReferences',registration)($,state,()=>{},api,()=>({}),()=>'',()=>polls++,{validate(){}},{refresh(){}},clearSentChatReferences);return{state,prompt,error,keys,get polls(){return polls;},get redraws(){return redraws;},send:async()=>{const b={disabled:false};await form.onsubmit({preventDefault(){},submitter:b,target:form});return b;}};}
 test('对话请求受理状态未知时保留输入并重用同一幂等键',async()=>{const h=harness(async()=>{throw Error('network');});await h.send();await h.send();assert.equal(h.prompt.value,'synthetic prompt');assert.equal(h.keys[0],h.keys[1]);h.prompt.value='changed';await h.send();assert.notEqual(h.keys[1],h.keys[2]);});
@@ -27,11 +26,33 @@ test('图片任务受理后清空输入区的参考图草稿',async()=>{
 });
 
 test('用户消息显示已发送参考图，助手消息不重复显示',()=>{
-  const state={assets:[{id:'asset-1',name:'角色参考.png'}]};
-  const render=new Function('state','escape','preview',referenceRegistration+';return chatMessageReferences;')(state,String,id=>`<img data-id="${id}">`);
-  assert.match(render({role:'user',config:{asset_ids:['asset-1']}}),/message-reference/);
-  assert.match(render({role:'user',config:{asset_ids:['asset-1']}}),/data-id="asset-1"/);
-  assert.equal(render({role:'assistant',config:{asset_ids:['asset-1']}}),'');
+  const state={assets:[{id:'asset-1',name:'角色参考.png',mime:'image/png'}],chatAssets:['asset-1'],chatAgent:'image',c:{can_edit:true}};
+  const references=source.slice(source.indexOf('function chatReferencePreview('),source.indexOf('function redrawChatReferences('));
+  const ids=source.slice(source.indexOf('function chatReferenceIds('),source.indexOf('function canUseChatAudio('));
+  const render=new Function('state','escape','preview','btn',ids+references+';return {chatMessageReferences,chatReferencePanel};')(state,String,()=>'<img>',()=>'');
+  const config={asset_ids:['asset-1']};
+  for(const html of [render.chatReferencePanel(),render.chatMessageReferences({role:'user',config})]){
+    assert.match(html,/<button type="button"[^>]*data-action="chat-reference-preview" data-id="asset-1"/);
+    assert.match(html,/aria-label="预览 角色参考\.png"/);
+  }
+  assert.equal(render.chatMessageReferences({role:'assistant',config}),'');
+});
+
+test('视频对话上传 WAV 时保存为音频资产并加入当前参考草稿',async()=>{
+  const upload=source.slice(source.indexOf('function bindReferenceUpload('),source.indexOf('function selectChatReferences('));
+  const mime=source.slice(source.indexOf('function audioUploadMime('),source.indexOf('function uploadModal('));
+  const state={c:{id:'chat',can_edit:true,project_id:'project'},chatAgent:'video',chatConfigs:{'chat/video':{}},assets:[]};
+  const input={files:[{name:'节拍.WAV',type:'',size:1024}]};
+  const calls=[];
+  const api=async(...args)=>{calls.push(args);return {id:'audio',mime:'audio/wav'};};
+  const bind=new Function('state','captureChatSettings','chatReferenceIds','redrawChatReferences','fileData','api','$',mime+upload+';return bindReferenceUpload;')(
+    state,()=>{},()=>state.chatAssets||[],()=>{},async()=>'<base64>',api,()=>null
+  );
+  bind(input,'audio');
+  await input.onchange();
+  assert.deepEqual(calls,[['assets','POST',{project_id:'project',name:'节拍.WAV',kind:'audio',visibility:'private',mime:'audio/wav',filename:'节拍.WAV',base64:'<base64>'}]]);
+  assert.deepEqual(state.chatAssets,['audio']);
+  assert.equal(state.referenceUpload,false);
 });
 
 test('重新打开对话不回填上一轮参考图，失败恢复时才回填',()=>{

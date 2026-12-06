@@ -40,7 +40,7 @@ class WorkflowOut(BaseModel): id:str;project_id:str;name:str;document:dict[str,A
 class ChatCreate(Contract): project_id:str;title:str
 class ChatMessage(ContextSelection): prompt:str=Field(min_length=1,max_length=32000);config:dict[str,Any]
 class ChatOut(BaseModel): id:str;project_id:str;title:str;messages:list[dict[str,Any]]|None=None;updated_at:datetime;can_edit:bool|None=None;job:JobOut|None=None
-class AssetCreate(Contract): name:str;kind:Literal['image','video','character','scene','prop','style'];visibility:Literal['team','private'];mime:str;base64:str;filename:str;project_id:str|None=None;parent_id:str|None=None;description:str=''
+class AssetCreate(Contract): name:str;kind:Literal['image','video','audio','character','scene','prop','style'];visibility:Literal['team','private'];mime:str;base64:str;filename:str;project_id:str|None=None;parent_id:str|None=None;description:str=''
 class AssetUpdate(Contract): name:str;visibility:Literal['team','private'];description:str=''
 class AssetOut(BaseModel): id:str;project_id:str|None=None;owner_id:str;name:str;kind:str;version:int;visibility:str;acl:dict[str,str]={};mime:str;metadata:dict[str,Any];created_at:datetime;url:str
 class DownloadOut(BaseModel): url:str;expires_in:int=300

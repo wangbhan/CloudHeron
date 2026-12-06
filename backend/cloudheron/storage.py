@@ -11,6 +11,10 @@ def sniff(data,mime=None):
     if data[:8]==b'\x89PNG\r\n\x1a\n': found='image/png'
     elif data[:3]==b'\xff\xd8\xff': found='image/jpeg'
     elif data[:4]==b'RIFF' and data[8:12]==b'WEBP': found='image/webp'
+    elif data[:4]==b'RIFF' and data[8:12]==b'WAVE': found='audio/wav'
+    elif data.startswith(b'ID3') or (len(data)>=4 and data[0]==0xff and data[1]&0xe6==0xe2
+            and data[1]&0x18!=0x08 and data[2]&0xf0!=0xf0 and data[2]&0x0c!=0x0c):
+        found='audio/mpeg'
     elif data[:6] in (b'GIF87a',b'GIF89a'): found='image/gif'
     elif data[4:8]==b'ftyp': found='video/mp4'
     elif data[:4]==b'\x1aE\xdf\xa3': found='video/webm'

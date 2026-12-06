@@ -1,8 +1,9 @@
-export function createAttachmentMenu({state,$,icon,isDocumentUploading,chooseLibrary}) {
+export function createAttachmentMenu({state,$,icon,isDocumentUploading,chooseLibrary,canUseAudio}) {
   const busy=()=>!state.c?.can_edit||state.referenceUpload||isDocumentUploading()||
     ['queued','running'].includes(state.c?.job?.status);
   const items=[
     ['image','image','上传图片','PNG、JPG、WebP、GIF'],
+    ['audio','play','上传参考音频','MP3、WAV，单文件最多 15 MB'],
     ['pdf','text','上传 PDF','最多 12 页，解析文字与页面图片'],
     ['word','text','上传 Word','.docx，解析正文与内嵌图片'],
     ['library','assets','从资产库选择','复用已有参考素材'],
@@ -10,7 +11,7 @@ export function createAttachmentMenu({state,$,icon,isDocumentUploading,chooseLib
   function panel() {
     return `<div class="compose-attachments" data-req="REQ-061">
       <button type="button" id="chat-attachment-add" class="attachment-add" popovertarget="chat-attachment-menu"
-        aria-label="添加图片或文档" aria-haspopup="menu" title="添加图片或文档" ${busy()?'disabled':''}>${icon('plus')}</button>
+        aria-label="添加创作素材" aria-haspopup="menu" title="添加创作素材" ${busy()?'disabled':''}>${icon('plus')}</button>
       <div id="chat-attachment-menu" class="attachment-menu" popover="auto" role="menu" aria-label="添加创作素材">
         <p class="attachment-menu-title">添加创作素材</p>
         ${items.map(([key,glyph,title,description])=>`<button type="button" role="menuitem" data-attachment="${key}" class="attachment-option">
@@ -28,11 +29,20 @@ export function createAttachmentMenu({state,$,icon,isDocumentUploading,chooseLib
     const button=$('#chat-attachment-add'),menu=$('#chat-attachment-menu');
     if(!button||!menu)return;
     button.disabled=Boolean(busy());
-    const image=$('#chat-reference-upload'),document=$('#chat-document-upload');
+    const image=$('#chat-reference-upload'),audio=$('#chat-audio-upload'),document=$('#chat-document-upload');
+    const audioSupported=canUseAudio();
     if(image)image.disabled=Boolean(busy()||state.chatAgent==='prompt');
+    if(audio)audio.disabled=Boolean(busy()||!audioSupported);
     if(document)document.disabled=Boolean(busy());
     for(const item of menu.querySelectorAll('[data-attachment]')) {
-      const media=['image','library'].includes(item.dataset.attachment);
+      const type=item.dataset.attachment;
+      if(type==='audio'){
+        item.hidden=state.chatAgent!=='video';
+        item.disabled=Boolean(busy()||!audioSupported);
+        item.title=audioSupported?'':'请选择支持参考素材的 Seedance 视频模型';
+        continue;
+      }
+      const media=['image','library'].includes(type);
       item.disabled=Boolean(busy()||(media&&state.chatAgent==='prompt'));
       item.title=media&&state.chatAgent==='prompt'?'切换到图片或视频 Agent 后可添加参考素材':'';
     }
@@ -84,9 +94,9 @@ export function createAttachmentMenu({state,$,icon,isDocumentUploading,chooseLib
       const type=option.dataset.attachment;
       close(true);
       if(type==='library'){chooseLibrary();return;}
-      const input=$(type==='image'?'#chat-reference-upload':'#chat-document-upload');
+      const input=$(type==='image'?'#chat-reference-upload':type==='audio'?'#chat-audio-upload':'#chat-document-upload');
       if(!input||input.disabled)return;
-      input.accept=type==='pdf'?'.pdf':type==='word'?'.docx':'image/png,image/jpeg,image/webp,image/gif';
+      if(type==='pdf'||type==='word')input.accept=type==='pdf'?'.pdf':'.docx';
       input.value='';
       input.click();
     };

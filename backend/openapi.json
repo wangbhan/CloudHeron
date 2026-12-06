@@ -10427,7 +10427,9 @@
             "description": "Successful Response",
             "content": {
               "image/png": {},
-              "video/mp4": {}
+              "video/mp4": {},
+              "audio/mpeg": {},
+              "audio/wav": {}
             }
           },
           "400": {
@@ -13763,6 +13765,7 @@
             "enum": [
               "image",
               "video",
+              "audio",
               "character",
               "scene",
               "prop",

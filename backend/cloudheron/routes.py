@@ -122,7 +122,10 @@ def register(api,Svc,Db,settings,**kwargs):
         try: data=base64.b64decode(b.base64,validate=True)
         except ValueError: fail(400,'上传 base64 有误')
         if len(data)>20*1024*1024: fail(413,'上传文件上限 20 MB')
-        sniff(data,b.mime);record={'project_id':b.project_id,'owner_id':s.user['id'],'name':text(b.name,'资产名称'),'kind':b.kind,'visibility':b.visibility,'metadata':{'filename':text(b.filename,'文件名'),'description':b.description[:4000]}}
+        mime=sniff(data,b.mime)
+        if mime.startswith('audio/')!=(b.kind=='audio'): fail(400,'音频文件须使用音频资产类别')
+        if b.kind=='audio' and len(data)>15*1024*1024: fail(413,'参考音频单文件最多 15 MB')
+        record={'project_id':b.project_id,'owner_id':s.user['id'],'name':text(b.name,'资产名称'),'kind':b.kind,'visibility':b.visibility,'metadata':{'filename':text(b.filename,'文件名'),'description':b.description[:4000]}}
         if b.parent_id:
             parent=s.asset(b.parent_id)
             if parent['project_id']: s.project(parent['project_id'],True)
@@ -138,7 +141,7 @@ def register(api,Svc,Db,settings,**kwargs):
         if a['project_id']: s.project(a['project_id'],True)
         elif s.user['role']!='admin' and a['owner_id']!=s.user['id']: fail(403,'仅创建者或管理员可修改独立资产')
         metadata={**a['metadata'],'description':b.description[:4000]};s.db.run('UPDATE assets SET name=%s,visibility=%s,metadata=%s WHERE id=%s',text(b.name,'资产名称'),b.visibility,Jsonb(metadata),asset_id);return {'ok':True}
-    @api.get('/assets/{asset_id}/media',response_class=Response,tags=['资产'],responses={200:{'content':{'image/png':{},'video/mp4':{}}},206:{'description':'Range 部分文件'},416:{'description':'Range 有误'}})
+    @api.get('/assets/{asset_id}/media',response_class=Response,tags=['资产'],responses={200:{'content':{'image/png':{},'video/mp4':{},'audio/mpeg':{},'audio/wav':{}}},206:{'description':'Range 部分文件'},416:{'description':'Range 有误'}})
     def media(asset_id:str,request:Request,s:Svc):
         a=s.asset(asset_id);return s.context.storage.response(a['file'],a['mime'],request.headers.get('range'))
     @api.post('/assets/{asset_id}/download-url',response_model=DownloadOut,tags=['资产'])

@@ -128,6 +128,26 @@ def test_seedance_ark_first_and_last_frame_roles(native):
     p.generate(model,'video','首尾帧',[ref,ref],{'seconds':5})
     assert [item['role'] for item in got[0][2]['content'][1:]]==['first_frame','last_frame']
 
+@pytest.mark.parametrize('mime,wire_mime',[('audio/mpeg','audio/mp3'),('audio/wav','audio/wav')])
+def test_seedance_reference_audio_switches_image_to_reference_mode(native,mime,wire_mime):
+    provider,model,received,_,_=native
+    ark=model('seedance_ark','video',capabilities=['video','video_reference'],model='doubao-seedance-2-0-fixture')
+    image={'mime':'image/png','file':'image'}
+    audio={'mime':mime,'file':'audio'}
+    audio_bytes=b'fixture audio'
+    provider.storage.read=lambda file:audio_bytes if file=='audio' else PNG
+    with pytest.raises(ValueError,match='搭配至少'):
+        provider.generate(ark,'video','按节拍生成',[audio],{})
+    with pytest.raises(ValueError,match='参考音频需使用'):
+        provider.generate(model('minimax_v2','video',capabilities=['video','video_reference']),'video','按节拍生成',[audio],{})
+    assert not received
+    assert provider.generate(ark,'video','按节拍生成',[image,audio],{})==['asset_1']
+    assert received[0][2]['content'][1]['role']=='reference_image'
+    assert received[0][2]['content'][2]=={
+        'type':'audio_url','role':'reference_audio',
+        'audio_url':{'url':f'data:{wire_mime};base64,{base64.b64encode(audio_bytes).decode()}'},
+    }
+
 def test_seedance_ark_failure_and_parameter_validation(native):
     p,m,got,saved,mode=native;model=m('seedance_ark','video')
     mode['value']='seedance_failed'

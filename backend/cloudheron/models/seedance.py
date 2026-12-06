@@ -1,5 +1,5 @@
 """Volcengine Ark native asynchronous Seedance video adapter."""
-import base64,re,time
+import base64,json,re,time
 from math import gcd
 from urllib.parse import quote,urlsplit
 from ..domain import request_options
@@ -23,8 +23,9 @@ def _size_fields(size):
 def _reference_content(p,refs):
     images=[a for a in refs if a['mime'].startswith('image/')]
     videos=[a for a in refs if a['mime'].startswith('video/')]
+    audios=[a for a in refs if a['mime'].startswith('audio/')]
     content=[]
-    reference_mode=bool(videos) or len(images)>2
+    reference_mode=bool(videos or audios) or len(images)>2
     for index,asset in enumerate(images):
         data=base64.b64encode(p.storage.read(asset['file'])).decode()
         role='reference_image' if reference_mode else 'first_frame' if index==0 else 'last_frame'
@@ -34,6 +35,10 @@ def _reference_content(p,refs):
         if parsed.scheme!='https' or not parsed.hostname or parsed.hostname in ('localhost','127.0.0.1','::1'):
             raise ValueError('Seedance Ark 参考视频需要可从公网 HTTPS 访问的对象存储地址，请配置 S3_PUBLIC_ENDPOINT_URL')
         content.append({'type':'video_url','video_url':{'url':url},'role':'reference_video'})
+    for asset in audios:
+        data=base64.b64encode(p.storage.read(asset['file'])).decode()
+        mime='audio/mp3' if asset['mime']=='audio/mpeg' else 'audio/wav'
+        content.append({'type':'audio_url','audio_url':{'url':f'data:{mime};base64,{data}'},'role':'reference_audio'})
     return content
 
 def generate(p,m,prompt,refs,params):
@@ -53,6 +58,8 @@ def generate(p,m,prompt,refs,params):
     if aspect_ratio and 'ratio' not in values: values['ratio']=aspect_ratio
     for key,value in size_fields.items(): values.setdefault(key,value)
     body={**values,'model':spec['model'],'content':[{'type':'text','text':prompt},*_reference_content(p,refs)],'duration':int(duration)}
+    if any(asset['mime'].startswith('audio/') for asset in refs) and len(json.dumps(body,ensure_ascii=False,separators=(',',':')).encode())>64*1024*1024:
+        raise ValueError('Seedance Ark 请求超出 64 MB，请减少参考素材')
     created=p.request(m,endpoint(spec,'video',CREATE_PATH),'POST',body)
     task_id=created.get('id') if isinstance(created,dict) else None
     if not isinstance(task_id,str) or not task_id: raise ValueError('Seedance Ark 响应缺少异步任务 id')
