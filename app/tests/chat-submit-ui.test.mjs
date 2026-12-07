@@ -6,7 +6,28 @@ const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
 const registration=source.split('\n').find(line=>line.trim().startsWith("if($('#chat-form'))"));
 const clearRegistration=source.split('\n').find(line=>line.startsWith('function clearSentChatReferences'));
 const restoreRegistration=source.split('\n').find(line=>line.startsWith('function restoreChatSettings'));
-function harness(transport,{agent='prompt',assets=[]}={}){const error={textContent:''},form={querySelector:()=>error},prompt={value:'synthetic prompt'},feed={innerHTML:''};const $=s=>s==='#chat-form'?form:s==='#chat-prompt'?prompt:s==='#chat-feed'?feed:{};const state={c:{id:'c',can_edit:true},chatAgent:agent,chatModel:'m',chatSkills:[],chatAssets:[...assets],chatAsset:assets[0]||'',chatConfigs:{['c/'+agent]:{chatAssets:[...assets],chatAsset:assets[0]||''}}};const keys=[];let polls=0,redraws=0;const api=async(...a)=>{if(a[1]==='POST')keys.push(a[3].headers['Idempotency-Key']);return transport(...a);};const clearSentChatReferences=new Function('state','redrawChatReferences',clearRegistration+';return clearSentChatReferences;')(state,()=>redraws++);new Function('$','state','captureChatSettings','api','readApiOptions','chatFeed','schedulePoll','documentUI','attachmentUI','clearSentChatReferences',registration)($,state,()=>{},api,()=>({}),()=>'',()=>polls++,{validate(){}},{refresh(){}},clearSentChatReferences);return{state,prompt,error,keys,get polls(){return polls;},get redraws(){return redraws;},send:async()=>{const b={disabled:false};await form.onsubmit({preventDefault(){},submitter:b,target:form});return b;}};}
+const assetRefresh=source.slice(source.indexOf('async function refreshMissingAssets('),source.indexOf('function mediaList('));
+function harness(transport,{agent='prompt',assets=[]}={}){
+  const error={textContent:''},form={querySelector:()=>error},prompt={value:'synthetic prompt'},feed={innerHTML:''};
+  const $=selector=>({'#chat-form':form,'#chat-prompt':prompt,'#chat-feed':feed})[selector]||{};
+  const state={assets:[],c:{id:'c',can_edit:true},chatAgent:agent,chatModel:'m',chatSkills:[],chatAssets:[...assets],chatAsset:assets[0]||'',chatConfigs:{['c/'+agent]:{chatAssets:[...assets],chatAsset:assets[0]||''}}};
+  const keys=[];
+  let polls=0,redraws=0;
+  const api=async(...args)=>{
+    if(args[1]==='POST')keys.push(args[3].headers['Idempotency-Key']);
+    return transport(...args);
+  };
+  const clear=new Function('state','redrawChatReferences',clearRegistration+';return clearSentChatReferences;')(state,()=>redraws++);
+  const refresh=new Function('state','api',assetRefresh+';return refreshMissingAssets;')(state,api);
+  new Function('$','state','captureChatSettings','api','readApiOptions','chatFeed','schedulePoll','documentUI','attachmentUI','clearSentChatReferences','refreshMissingAssets',registration)(
+    $,state,()=>{},api,()=>({}),()=>'',()=>polls++,{validate(){}},{refresh(){}},clear,refresh
+  );
+  return {state,prompt,error,keys,get polls(){return polls;},get redraws(){return redraws;},send:async()=>{
+    const button={disabled:false};
+    await form.onsubmit({preventDefault(){},submitter:button,target:form});
+    return button;
+  }};
+}
 test('对话请求受理状态未知时保留输入并重用同一幂等键',async()=>{const h=harness(async()=>{throw Error('network');});await h.send();await h.send();assert.equal(h.prompt.value,'synthetic prompt');assert.equal(h.keys[0],h.keys[1]);h.prompt.value='changed';await h.send();assert.notEqual(h.keys[1],h.keys[2]);});
 test('对话已受理但刷新失败仍锁定按钮并查询原任务',async()=>{const h=harness(async(path,method)=>{if(method==='POST')return{id:'j',status:'queued'};throw Error('read failed');});const b=await h.send();assert(b.disabled);assert.equal(h.state.c.job.id,'j');assert.equal(h.prompt.value,'');assert.equal(h.polls,1);assert.match(h.error.textContent,/任务已提交/);});
 
@@ -15,6 +36,18 @@ test('首次读取时任务已完成也恢复发送按钮',async()=>{
   const button=await h.send();
   assert.equal(button.disabled,false);
   assert.equal(button.textContent,'发送并整理');
+});
+
+test('首次读取已有生成结果时同步加载可预览的资产',async()=>{
+  const asset={id:'video',mime:'video/mp4'};
+  const h=harness(async(path,method)=>{
+    if(method==='POST')return {id:'job',status:'queued'};
+    if(path==='assets')return [asset];
+    return {id:'c',can_edit:true,messages:[{role:'assistant',outputs:[asset.id]}],job:{id:'job',status:'completed'}};
+  });
+  const button=await h.send();
+  assert.deepEqual(h.state.assets,[asset]);
+  assert.equal(button.disabled,false);
 });
 
 test('图片任务受理后清空输入区的参考图草稿',async()=>{
@@ -28,15 +61,46 @@ test('图片任务受理后清空输入区的参考图草稿',async()=>{
 
 test('用户消息显示已发送参考图，助手消息不重复显示',()=>{
   const state={assets:[{id:'asset-1',name:'角色参考.png',mime:'image/png'}],chatAssets:['asset-1'],chatAgent:'image',c:{can_edit:true}};
-  const references=source.slice(source.indexOf('function chatReferencePreview('),source.indexOf('function redrawChatReferences('));
+  const references=source.slice(source.indexOf('function mediaPreviewButton('),source.indexOf('function redrawChatReferences('));
   const ids=source.slice(source.indexOf('function chatReferenceIds('),source.indexOf('function canUseChatAudio('));
   const render=new Function('state','escape','preview','btn',ids+references+';return {chatMessageReferences,chatReferencePanel};')(state,String,()=>'<img>',()=>'');
   const config={asset_ids:['asset-1']};
   for(const html of [render.chatReferencePanel(),render.chatMessageReferences({role:'user',config})]){
-    assert.match(html,/<button type="button"[^>]*data-action="chat-reference-preview" data-id="asset-1"/);
+    assert.match(html,/<button type="button"[^>]*data-action="media-preview" data-id="asset-1"/);
     assert.match(html,/aria-label="预览 角色参考\.png"/);
   }
   assert.equal(render.chatMessageReferences({role:'assistant',config}),'');
+});
+
+test('生成图片和视频打开同一个预览弹窗，关闭时停止视频',()=>{
+  const state={assets:[{id:'image',name:'生成图片',mime:'image/png'},{id:'video',name:'生成视频',mime:'video/mp4'}]};
+  const renderMedia=source.slice(source.indexOf('const urlAsset='),source.indexOf('async function api('));
+  const list=source.slice(source.indexOf('function mediaList('),source.indexOf('function stepLabel('));
+  const dialogCode=source.slice(source.indexOf('function mediaPreviewButton('),source.indexOf('function clearSentChatReferences('));
+  let pauses=0;
+  const media={innerHTML:'',querySelector(){return this.innerHTML.startsWith('<video')?{pause:()=>pauses++}:null;},replaceChildren(){this.innerHTML='';}};
+  const title={};
+  const dialog={open:false,querySelector:selector=>selector==='h2'?title:media,showModal(){this.open=true;}};
+  const {mediaList,openMediaPreview}=new Function('state','escape','btn','I','$',renderMedia+list+dialogCode+';return {mediaList,openMediaPreview};')(
+    state,String,()=>'',()=>'图标',()=>dialog
+  );
+  const html=mediaList(['image','video']);
+  assert.match(html,/data-action="media-preview" data-id="image"[^>]*><img/);
+  const videoMatch=html.match(/data-action="media-preview" data-id="video"[^>]*><video[^>]*>/);
+  assert.ok(videoMatch);
+  assert.doesNotMatch(videoMatch[0],/controls/);
+  openMediaPreview('image');
+  assert.equal(title.textContent,'生成图片');
+  assert.match(media.innerHTML,/<img[^>]*loading="eager"/);
+  dialog.open=false;
+  dialog.onclose();
+  openMediaPreview('video');
+  assert.equal(title.textContent,'生成视频');
+  assert.match(media.innerHTML,/<video[^>]*controls[^>]*playsinline/);
+  dialog.open=false;
+  dialog.onclose();
+  assert.equal(pauses,1);
+  assert.equal(media.innerHTML,'');
 });
 
 test('视频对话未选模型时仍可打开参考音频文件选择器',()=>{

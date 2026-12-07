@@ -26,13 +26,13 @@ const projectName=id=>state.projects.find(p=>p.id===id)?.name||'项目';
 const modelOptions=cap=>[['','请选择模型'],...state.models.filter(m=>m.enabled&&m.spec.capabilities.includes(cap)).map(m=>[m.id,m.name])];
 const assetOptions=(kind='image')=>[['','未选择'],...state.assets.filter(a=>a.mime.startsWith('image/')||(kind==='video'&&a.mime.startsWith('video/'))).map(a=>[a.id,a.name+' · v'+a.version+' · '+(a.mime.startsWith('video/')?'视频':'图片')])];
 const urlAsset=id=>'/api/assets/'+encodeURIComponent(id)+'/media';
-const preview=id=>{
+const preview=(id,{thumbnail=false,lazy=true}={})=>{
   const asset=state.assets.find(item=>item.id===id);
   if(!asset)return '';
   const src=urlAsset(id);
-  if(asset.mime.startsWith('video/'))return `<video src="${src}" controls preload="metadata" playsinline></video>`;
+  if(asset.mime.startsWith('video/'))return `<video src="${thumbnail?src+'#t=0.001':src}" ${thumbnail?'aria-hidden="true"':`controls aria-label="${escape(asset.name)}"`} preload="metadata" playsinline></video>`;
   if(asset.mime.startsWith('audio/'))return `<audio src="${src}" controls preload="none" aria-label="${escape(asset.name)}"></audio>`;
-  return `<img src="${src}" alt="${escape(asset.name)}" loading="lazy">`;
+  return `<img src="${src}" alt="${escape(asset.name)}" loading="${lazy?'lazy':'eager'}">`;
 };
 async function api(path,method='GET',data,options={}){const r=await fetch('/api/'+path,{...options,method,headers:{'Content-Type':'application/json','X-CloudHeron':'1',...options.headers},...(data!==undefined?{body:JSON.stringify(data)}:{})});const out=await r.json();if(!r.ok){const e=new Error(out.error||'请求失败');e.status=r.status;throw e;}return out;}
 function toast(s){$('#toast').textContent=s;$('#toast').classList.add('show');setTimeout(()=>$('#toast').classList.remove('show'),4000);}
@@ -44,7 +44,7 @@ function modal(title,content,onSubmit,submit='保存'){
 }
 const modelUI=createModelFeature({state,$,escape,head,btn,badge,input,select,area,modal,api,loadCommon,render,toast,redraw:()=>{shell(modelsPage());bindForms();},optionsProjects,goto,fileData});
 const projectContext=createProjectContext({state,api,modal,area,select,escape,toast});
-const studioUI=createStudioFeature({contextPicker:projectContext.picker,state,$,escape,head,btn,input,select,area,modal,api,loadCommon,render,toast,modelOptions,mediaList,jobPanel,optionsProjects,goto,redraw:()=>{shell(studioUI.page());bindForms();}});
+const studioUI=createStudioFeature({contextPicker:projectContext.picker,state,$,escape,head,btn,input,select,area,modal,api,loadCommon,render,toast,modelOptions,mediaList,jobPanel,refreshJobAssets:job=>refreshMissingAssets(jobOutputIds(job)),optionsProjects,goto,redraw:()=>{shell(studioUI.page());bindForms();}});
 const documentUI=createDocumentFeature({state,$,api,btn,select,area,escape,preview,modal,toast,fileData,modelOptions,onStateChange:()=>attachmentUI.refresh()});
 const workspaceUI=createWorkspaceLayout({$});
 const attachmentUI=createAttachmentMenu({state,$,icon:I,isDocumentUploading:()=>documentUI.isUploading(),chooseLibrary:selectChatReferences,canUseAudio:canUseChatAudio});
@@ -114,13 +114,33 @@ function collectionGroups(route,items,renderItem,compact=false){
 async function projectsPage(){
   const selected=state.projects.find(p=>p.id===state.id),list=selected?[selected]:state.projects;const projectCases=selected?await api('projects/'+selected.id+'/test-cases'):[];
   const contents=(await Promise.all(list.map(p=>api('projects/'+p.id+'/contents')))).flat().filter(c=>state.filter==='all'||c.source===state.filter);
-  return `<div class="page project-page" data-req="REQ-001 REQ-002 REQ-027 REQ-046 REQ-047">${projectCases.length?`<div class="notice">本项目已预置 ${projectCases.length} 条手动测试用例，以及工作流、对话和参考资产。<a class="btn small" href="#testing/${selected.id}">打开项目测试用例</a></div>`:''}<section class="project-banner">${head(selected?selected.name:'云鹭创作工作台',selected?'在同一项目中管理设定、对话、工作流和创作成果。':'管理项目，用对话、批量生成或画布创作图片和视频。',(selected?btn('项目设定','project-context','',`data-id="${selected.id}"`):'')+(editable()?btn('新建项目','project-new','','','plus')+btn('新建内容','content-new','primary','','plus'):''))}</section><div class="toolbar"><div class="segmented">${[['all','全部'],['chat','对话创作'],['workflow','工作流'],['creation','集成创作']].map(([v,t])=>btn(t,'filter',state.filter===v?'active':'',`data-value="${v}"`)).join('')}</div><select id="project-filter" class="input compact" aria-label="项目筛选"><option value="">全部项目</option>${state.projects.map(p=>`<option value="${p.id}" ${state.id===p.id?'selected':''}>${escape(p.name)}</option>`).join('')}</select>${selected?btn('共享设置','project-share','',`data-id="${selected.id}"`):''}<div class="search"><input class="product-search" aria-label="搜索项目内容" placeholder="搜索项目内容" value="${escape(state.queries.projects||'')}"></div><span class="note" id="content-count">${contents.length} 项内容</span></div>${!list.length?empty('创建第一个项目，开始积累你的创作。',editable()?btn('新建项目','project-new','primary'):''):''}<div class="project-collections"><a class="btn small" href="#projects">全部项目</a>${state.projects.map(p=>`<div class="project-collection ${p.id===state.id?'active':''}"><a href="#projects/${p.id}">${escape(p.name)}</a>${badge(p.visibility==='team'?'团队共享':'指定成员')}${btn('共享设置','project-share','small',`data-id="${p.id}"`)}</div>`).join('')}</div><div class="grid3">${contents.map(c=>`<article class="card project-output-card" data-card-search="${escape(c.title+' '+projectName(c.project_id))}"><a class="project-content-button" href="#${c.source==='creation'?'studio':c.source==='chat'?'create':'workflow'}/${c.id}"><div class="art-frame">${c.outputs.length?preview(c.outputs[0]):`<div class="media-placeholder">${I(c.source==='chat'?'chat':'workflow')}<span>${statusName[c.status]}</span></div>`}</div><div class="project-info"><small>${escape(projectName(c.project_id))}</small><div class="row between">${badge(c.source==='creation'?'集成创作':c.source==='chat'?'对话创作':'工作流',c.source==='chat'?'blue':'')}${badge(statusName[c.status],c.status==='failed'?'red':'')}</div><h2>${escape(c.title)}</h2><p>打开${c.source==='creation'?'集成创作与产物':c.source==='chat'?'对话历史':'工作流与产物'} ${I('arrow')}</p></div></a></article>`).join('')}</div>${list.length&&!contents.length?empty('这个项目还没有创作内容。',editable()?btn('新建内容','content-new','primary'):''):''}</div>`;
+  return `<div class="page project-page" data-req="REQ-001 REQ-002 REQ-027 REQ-046 REQ-047">${projectCases.length?`<div class="notice">本项目已预置 ${projectCases.length} 条手动测试用例，以及工作流、对话和参考资产。<a class="btn small" href="#testing/${selected.id}">打开项目测试用例</a></div>`:''}<section class="project-banner">${head(selected?selected.name:'云鹭创作工作台',selected?'在同一项目中管理设定、对话、工作流和创作成果。':'管理项目，用对话、批量生成或画布创作图片和视频。',(selected?btn('项目设定','project-context','',`data-id="${selected.id}"`):'')+(editable()?btn('新建项目','project-new','','','plus')+btn('新建内容','content-new','primary','','plus'):''))}</section><div class="toolbar"><div class="segmented">${[['all','全部'],['chat','对话创作'],['workflow','工作流'],['creation','集成创作']].map(([v,t])=>btn(t,'filter',state.filter===v?'active':'',`data-value="${v}"`)).join('')}</div><select id="project-filter" class="input compact" aria-label="项目筛选"><option value="">全部项目</option>${state.projects.map(p=>`<option value="${p.id}" ${state.id===p.id?'selected':''}>${escape(p.name)}</option>`).join('')}</select>${selected?btn('共享设置','project-share','',`data-id="${selected.id}"`):''}<div class="search"><input class="product-search" aria-label="搜索项目内容" placeholder="搜索项目内容" value="${escape(state.queries.projects||'')}"></div><span class="note" id="content-count">${contents.length} 项内容</span></div>${!list.length?empty('创建第一个项目，开始积累你的创作。',editable()?btn('新建项目','project-new','primary'):''):''}<div class="project-collections"><a class="btn small" href="#projects">全部项目</a>${state.projects.map(p=>`<div class="project-collection ${p.id===state.id?'active':''}"><a href="#projects/${p.id}">${escape(p.name)}</a>${badge(p.visibility==='team'?'团队共享':'指定成员')}${btn('共享设置','project-share','small',`data-id="${p.id}"`)}</div>`).join('')}</div><div class="grid3">${contents.map(projectOutputCard).join('')}</div>${list.length&&!contents.length?empty('这个项目还没有创作内容。',editable()?btn('新建内容','content-new','primary'):''):''}</div>`;
 }
-function mediaList(ids){return ids.map(aid=>`<div class="output-media">${preview(aid)}<div class="row between"><span class="note">${escape(state.assets.find(a=>a.id===aid)?.name||'生成产物')}</span><a class="btn small" href="${urlAsset(aid)}" download>下载</a>${btn('资产详情','asset-edit','small',`data-id="${aid}"`)}</div></div>`).join('');}
+function projectOutputCard(content){
+  const section=content.source==='creation'?'studio':content.source==='chat'?'create':'workflow';
+  const href='#'+section+'/'+encodeURIComponent(content.id);
+  const asset=state.assets.find(item=>item.id===content.outputs[0]);
+  const artwork=asset?`<div class="art-frame">${mediaPreviewButton(asset)}</div>`:
+    `<a class="project-content-button art-frame" href="${href}"><div class="media-placeholder">${I(content.source==='chat'?'chat':'workflow')}<span>${statusName[content.status]}</span></div></a>`;
+  return `<article class="card project-output-card" data-card-search="${escape(content.title+' '+projectName(content.project_id))}">${artwork}<a class="project-content-button" href="${href}"><div class="project-info"><small>${escape(projectName(content.project_id))}</small><div class="row between">${badge(content.source==='creation'?'集成创作':content.source==='chat'?'对话创作':'工作流',content.source==='chat'?'blue':'')}${badge(statusName[content.status],content.status==='failed'?'red':'')}</div><h2>${escape(content.title)}</h2><p>打开${content.source==='creation'?'集成创作与产物':content.source==='chat'?'对话历史':'工作流与产物'} ${I('arrow')}</p></div></a></article>`;
+}
+async function refreshMissingAssets(ids){
+  if(ids.some(id=>!state.assets.some(asset=>asset.id===id)))state.assets=await api('assets');
+}
+function mediaList(ids){
+  return ids.map(id=>{
+    const asset=state.assets.find(item=>item.id===id);
+    return `<div class="output-media">${mediaPreviewButton(asset)}<div class="row between"><span class="note">${escape(asset?.name||'生成产物')}</span><a class="btn small" href="${urlAsset(id)}" download>下载</a>${btn('资产详情','asset-edit','small',`data-id="${escape(id)}"`)}</div></div>`;
+  }).join('');
+}
 function stepLabel(id){if(state.creation){if(id==='plan')return '整理画面';if(id==='output')return '收集产物';if(id.startsWith('ref_'))return '读取参考资产';const m=id.match(/^(scene|generate)_(\d+)$/);if(m)return (m[1]==='scene'?'准备':'生成')+' · '+(state.creation.document.cards[Number(m[2])-1]?.title||'画面'+m[2]);}return state.w?.document.nodes.find(n=>n.id===id)?.label||id;}
 function stepOrder(id){if(state.creation){if(id==='plan')return 0;if(id==='output')return 10000;if(id.startsWith('ref_'))return 1;const m=id.match(/^(scene|generate)_(\d+)$/);if(m)return Number(m[2])*2+(m[1]==='generate'?1:0);}const i=state.w?.document.nodes.findIndex(n=>n.id===id);return i>=0?i:10000;}
 function jobSteps(j){const steps={...(j.steps||{})};if(state.creation&&j.source==='creation'){for(const i of (state.creation.run_card_indices||state.creation.document.cards.map((_,i)=>i)).map(i=>i+1))for(const id of ['scene_'+i,'generate_'+i])steps[id]??={status:'pending'};steps.output??={status:'pending'};}return Object.entries(steps).sort((a,b)=>stepOrder(a[0])-stepOrder(b[0]));}
-function jobPanel(j){if(!j)return '';const partial=Object.values(j.steps||{}).flatMap(s=>s.output?.asset_ids||s.output?.media||[]).map(a=>typeof a==='string'?a:a.id);const ids=[...new Set([...(j.outputs||[]),...partial])];return `<div class="job-status ${j.status==='failed'?'failed':''}"><div class="row between"><strong>${statusName[j.status]}</strong><span class="note">${escape(j.id.slice(-8))}</span></div>${jobSteps(j).map(([id,s])=>`<div class="step ${s.status}"><span>${escape(stepLabel(id))}</span><span>${statusName[s.status]}</span>${s.error?`<p class="form-error">${escape(s.error)}</p>`:''}</div>`).join('')}${j.error?`<p class="form-error" role="alert">${escape(j.error)}</p>`:''}${mediaList(ids)}</div>`;}
+function jobOutputIds(job){
+  const partial=Object.values(job.steps||{}).flatMap(step=>step.output?.asset_ids||step.output?.media||[]).map(asset=>typeof asset==='string'?asset:asset.id);
+  return [...new Set([...(job.outputs||[]),...partial])];
+}
+function jobPanel(j){if(!j)return '';const ids=jobOutputIds(j);return `<div class="job-status ${j.status==='failed'?'failed':''}"><div class="row between"><strong>${statusName[j.status]}</strong><span class="note">${escape(j.id.slice(-8))}</span></div>${jobSteps(j).map(([id,s])=>`<div class="step ${s.status}"><span>${escape(stepLabel(id))}</span><span>${statusName[s.status]}</span>${s.error?`<p class="form-error">${escape(s.error)}</p>`:''}</div>`).join('')}${j.error?`<p class="form-error" role="alert">${escape(j.error)}</p>`:''}${mediaList(ids)}</div>`;}
 function workflowPage(){
   if(state.workflowView==='templates')return templateLibraryPage();
   const w=state.w;if(!w)return `<div class="page" data-req="REQ-036">${head('节点工作流','按项目管理工作流，保存 JSON 后手动运行。',btn('模板库','templates-open')+(editable()?btn('导入 JSON','workflow-import-new')+btn('新建工作流','workflow-new','primary','','plus'):''))}<div class="toolbar">${projectPicker('workflow',state.collectionProject.workflow)}</div><div class="project-groups">${collectionGroups('workflow',state.workflows,w=>`<a class="card list-card" href="#workflow/${w.id}"><div>${I('workflow')}<h3>${escape(w.name)}</h3></div>${I('arrow')}</a>`)}</div>${!state.projects.length?empty('还没有项目，可新建工作流并同时创建项目。',editable()?btn('新建工作流','workflow-new','primary'):''):''}</div>`;
@@ -155,20 +175,28 @@ function canUseChatAudio() {
   const model=state.models.find(item=>item.id===($('#chat-model')?.value??state.chatModel));
   return state.chatAgent==='video'&&model?.spec.video_style==='seedance_ark';
 }
-function chatReferencePreview(asset) {
+function mediaPreviewButton(asset) {
   if(!asset)return '';
-  if(asset.mime.startsWith('video/'))return preview(asset.id);
   const audio=asset.mime.startsWith('audio/');
-  return `<button type="button" class="chat-reference-preview ${audio?'audio-reference-preview':''}" data-action="chat-reference-preview" data-id="${escape(asset.id)}" aria-label="${audio?'试听':'预览'} ${escape(asset.name)}" title="${audio?'试听':'预览'} ${escape(asset.name)}">${audio?I('play')+'音频':preview(asset.id)}</button>`;
+  const video=asset.mime.startsWith('video/');
+  const label=(audio?'试听 ':'预览 ')+asset.name;
+  return `<button type="button" class="media-preview-trigger${audio?' audio-reference-preview':''}${video?' video-preview-trigger':''}" data-action="media-preview" data-id="${escape(asset.id)}" aria-label="${escape(label)}" title="${escape(label)}">${audio?I('play')+'音频':preview(asset.id,{thumbnail:true})}${video?`<span class="media-preview-play">${I('play')}</span>`:''}</button>`;
 }
-function openChatReferencePreview(id) {
+function chatReferencePreview(asset) {
+  return asset?.mime.startsWith('video/')?preview(asset.id):mediaPreviewButton(asset);
+}
+function openMediaPreview(id) {
   const asset=state.assets.find(item=>item.id===id);
   if(!asset)return;
-  const dialog=$('#reference-preview-dialog');
+  const dialog=$('#media-preview-dialog');
   dialog.querySelector('h2').textContent=asset.name;
   const media=dialog.querySelector('.dialog-body');
-  media.innerHTML=preview(id);
-  dialog.onclose=()=>{if(!dialog.open)media.replaceChildren();};
+  media.innerHTML=preview(id,{lazy:false});
+  dialog.onclose=()=>{
+    if(dialog.open)return;
+    media.querySelector('video,audio')?.pause();
+    media.replaceChildren();
+  };
   dialog.showModal();
 }
 function clearSentChatReferences(){const key=(state.c?.id||'new')+'/'+(state.chatAgent||'image'),draft=state.chatConfigs?.[key];state.chatAssets=[];state.chatAsset='';if(draft){draft.chatAssets=[];draft.chatAsset='';}redrawChatReferences();}
@@ -424,13 +452,49 @@ function bindForms(){
   if($('#chat-text-model'))$('#chat-text-model').onchange=()=>{captureChatSettings();$('#chat-settings').innerHTML=chatSettings();bindForms();};
   if($('#chat-kind'))$('#chat-kind').onchange=()=>{captureChatSettings();$('#chat-settings').innerHTML=chatSettings();bindForms();};
   document.querySelectorAll('[data-test-result]').forEach(el=>el.onchange=()=>saveManualResult(el.dataset.testResult));
-  if($('#chat-form'))$('#chat-form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;let accepted=false;b.disabled=true;try{documentUI.validate();if(state.referenceUpload)throw Error('请等待参考素材上传完成');captureChatSettings();const payload={prompt:$('#chat-prompt').value,...(state.chatContext?{context_revision:Number(state.chatContext)}:{}),config:{document_id:state.chatDocumentIds?.[state.c.id]||'',agent:state.chatAgent||'image',kind:state.chatAgent==='prompt'?(state.chatKind||'image'):state.chatAgent||'image',model_id:state.chatModel,expert_id:state.chatExpert||'',skill_ids:state.chatSkills||[],...readApiOptions($('#chat-settings'),state.chatAgent==='prompt'?'text':state.chatAgent||'image','chat-api-'),...(state.chatAgent==='prompt'?{}:{text_model_id:state.chatTextModel||'',text_options:state.chatTextModel?readApiOptions($('#chat-settings'),'text','chat-text-'):{},asset_ids:state.chatAssets||(state.chatAsset?[state.chatAsset]:[]),size:state.chatSize,seed:state.chatSeed,...(state.chatAgent==='video'?{seconds:Number(state.chatSeconds)}:{})})}};const signature=JSON.stringify([state.c.id,payload]);if(state.pendingChat?.signature!==signature)state.pendingChat={signature,key:crypto.randomUUID()};const j=await api('chats/'+state.c.id+'/messages','POST',payload,{headers:{'Idempotency-Key':state.pendingChat.key}});state.pendingChat=null;accepted=true;state.c.job=j;clearSentChatReferences();attachmentUI.refresh();b.textContent='生成中…';$('#chat-prompt').value='';const c=await api('chats/'+state.c.id);state.c=c;attachmentUI.refresh();$('#chat-feed').innerHTML=chatFeed(c);b.disabled=!c.can_edit||['queued','running'].includes(c.job?.status);b.textContent=b.disabled?'生成中…':state.chatAgent==='prompt'?'发送并整理':'发送并生成';schedulePoll();}catch(err){e.target.querySelector('.form-error').textContent=accepted?'任务已提交，状态刷新失败，将继续查询：'+err.message:err.message;b.disabled=accepted;if(accepted)schedulePoll();}};
+  if($('#chat-form'))$('#chat-form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;let accepted=false;b.disabled=true;try{documentUI.validate();if(state.referenceUpload)throw Error('请等待参考素材上传完成');captureChatSettings();const payload={prompt:$('#chat-prompt').value,...(state.chatContext?{context_revision:Number(state.chatContext)}:{}),config:{document_id:state.chatDocumentIds?.[state.c.id]||'',agent:state.chatAgent||'image',kind:state.chatAgent==='prompt'?(state.chatKind||'image'):state.chatAgent||'image',model_id:state.chatModel,expert_id:state.chatExpert||'',skill_ids:state.chatSkills||[],...readApiOptions($('#chat-settings'),state.chatAgent==='prompt'?'text':state.chatAgent||'image','chat-api-'),...(state.chatAgent==='prompt'?{}:{text_model_id:state.chatTextModel||'',text_options:state.chatTextModel?readApiOptions($('#chat-settings'),'text','chat-text-'):{},asset_ids:state.chatAssets||(state.chatAsset?[state.chatAsset]:[]),size:state.chatSize,seed:state.chatSeed,...(state.chatAgent==='video'?{seconds:Number(state.chatSeconds)}:{})})}};const signature=JSON.stringify([state.c.id,payload]);if(state.pendingChat?.signature!==signature)state.pendingChat={signature,key:crypto.randomUUID()};const j=await api('chats/'+state.c.id+'/messages','POST',payload,{headers:{'Idempotency-Key':state.pendingChat.key}});state.pendingChat=null;accepted=true;state.c.job=j;clearSentChatReferences();attachmentUI.refresh();b.textContent='生成中…';$('#chat-prompt').value='';const c=await api('chats/'+state.c.id);await refreshMissingAssets(c.messages.flatMap(message=>message.outputs||[]));state.c=c;attachmentUI.refresh();$('#chat-feed').innerHTML=chatFeed(c);b.disabled=!c.can_edit||['queued','running'].includes(c.job?.status);b.textContent=b.disabled?'生成中…':state.chatAgent==='prompt'?'发送并整理':'发送并生成';schedulePoll();}catch(err){e.target.querySelector('.form-error').textContent=accepted?'任务已提交，状态刷新失败，将继续查询：'+err.message:err.message;b.disabled=accepted;if(accepted)schedulePoll();}};
 }
 function captureChatSettings(){for(const [k,sel]of [['chatModel','#chat-model'],['chatContext','#chat-context'],['chatTextModel','#chat-text-model'],['chatAsset','#chat-asset'],['chatExpert','#chat-expert'],['chatKind','#chat-kind'],['chatSize','#chat-size'],['chatSeconds','#chat-seconds'],['chatSeed','#chat-seed']])if($(sel))state[k]=$(sel).value;state.chatSkills=[...document.querySelectorAll('[name="chat-skills"]:checked')].map(e=>e.value);const a=state.chatAgent||'image';state.chatOptionsDraft=optionDraft($('#chat-settings'),a==='prompt'?'text':a,'chat-api-');if($('#chat-settings [name="chat-text-temperature"]'))state.chatTextOptionsDraft=optionDraft($('#chat-settings'),'text','chat-text-');const key=(state.c?.id||'new')+'/'+a;state.chatConfigs[key]=Object.fromEntries(['chatModel','chatContext','chatTextModel','chatAsset','chatAssets','chatExpert','chatKind','chatSize','chatSeconds','chatSeed','chatSkills','chatOptionsDraft','chatTextOptionsDraft'].map(k=>[k,state[k]]));}
 function restoreAgentDraft(){const a=state.chatAgent||'image';Object.assign(state,{chatModel:'',chatContext:'',chatTextModel:'',chatAsset:'',chatAssets:[],chatExpert:'',chatKind:'image',chatSize:a==='video'?'1280x720':'1024x1024',chatSeconds:4,chatSeed:'',chatSkills:[],chatOptionsDraft:{},chatTextOptionsDraft:{}},state.chatConfigs[(state.c?.id||'new')+'/'+a]||{});}
 function restoreChatSettings(c,restoreReferences=false){if(state.activeChat===c.id)return;state.activeChat=c.id;const last=[...c.messages].reverse().find(m=>m.config)?.config;const hint=state.nextChatAgent||Object.entries(state.testWorkspace?.chats||{}).find(([,cid])=>cid===c.id)?.[0];state.chatAgent=last?.agent||hint||'image';state.nextChatAgent=null;if(last&&!state.chatConfigs[c.id+'/'+state.chatAgent])state.chatConfigs[c.id+'/'+state.chatAgent]={chatModel:last.model_id,chatContext:last.context_revision?String(last.context_revision):'',chatTextModel:last.text_model_id||'',chatAsset:restoreReferences?last.asset_ids?.[0]||'':'',chatAssets:restoreReferences?[...(last.asset_ids||[])]:[],chatExpert:last.expert_id||'',chatKind:last.kind,chatSkills:last.additional_skill_ids||last.skill_ids||[],chatSize:last.size,chatSeconds:last.seconds,chatSeed:last.seed??'',chatOptionsDraft:last,chatTextOptionsDraft:last.text_options||{}};restoreAgentDraft();}
 function runSummary(j){return j?`<strong>当前任务：${statusName[j.status]}</strong>${j.error?`<span class="form-error">${escape(j.error)}</span>`:''}${btn('查看执行结果','workflow-results','small')}`:'<span>尚未运行。AI 确认只保存修改；运行由“手动运行”按钮触发。</span>';}
-function schedulePoll(){clearTimeout(poll);const source=state.w||state.c;if(!source?.job||!['queued','running'].includes(source.job.status))return;const route=state.route,sourceId=source.id;poll=setTimeout(async()=>{try{const j=await api('jobs/'+source.job.id);if(state.route!==route||(state.w||state.c)?.id!==sourceId)return;source.job=j;state.assets=await api('assets');if(route==='workflow'){if(state.w!==source)return;$('#job-panel').innerHTML=jobPanel(j);$('#workflow-run-summary').innerHTML=runSummary(j);if(!drag)drawCanvas();const run=$('[data-action="workflow-run"]');if(run)run.disabled=['running','queued'].includes(j.status);}else{const updated=await api('chats/'+sourceId);Object.assign(state.c,updated);attachmentUI.refresh();$('#chat-feed').innerHTML=chatFeed(state.c);const b=$('#chat-form button[type="submit"]');if(b){b.disabled=!state.c.can_edit||['running','queued'].includes(j.status);b.textContent=['running','queued'].includes(j.status)?'生成中…':state.chatAgent==='prompt'?'发送并整理':'发送并生成';}}schedulePoll();}catch(err){toast(err.message);}},1500);}
+function schedulePoll(){
+  clearTimeout(poll);
+  const source=state.w||state.c;
+  const running=status=>['queued','running'].includes(status);
+  if(!running(source?.job?.status))return;
+  const workflow=state.w===source;
+  poll=setTimeout(async()=>{
+    try{
+      if(workflow){
+        const job=await api('jobs/'+source.job.id);
+        if(state.w!==source)return;
+        await refreshMissingAssets(jobOutputIds(job));
+        if(state.w!==source)return;
+        source.job=job;
+        $('#job-panel').innerHTML=jobPanel(job);
+        $('#workflow-run-summary').innerHTML=runSummary(job);
+        if(!drag)drawCanvas();
+        const run=$('[data-action="workflow-run"]');
+        if(run)run.disabled=running(job.status);
+      }else{
+        const updated=await api('chats/'+source.id);
+        if(state.c!==source)return;
+        await refreshMissingAssets(updated.messages.flatMap(message=>message.outputs||[]));
+        if(state.c!==source)return;
+        Object.assign(source,updated);
+        attachmentUI.refresh();
+        $('#chat-feed').innerHTML=chatFeed(source);
+        const send=$('#chat-form button[type="submit"]');
+        if(send){
+          send.disabled=!source.can_edit||running(source.job?.status);
+          send.textContent=running(source.job?.status)?'生成中…':state.chatAgent==='prompt'?'发送并整理':'发送并生成';
+        }
+      }
+      schedulePoll();
+    }catch(error){toast(error.message);}
+  },1500);
+}
 function showProposal(){const p=state.proposal,w=state.w;modal('确认这一批工作流修改',`<p>${escape(p.explanation)}</p><p class="note">确认只保存修改；运行仍由工作流上的按钮触发。</p><div class="diff"><div><h3>修改前</h3><pre>${escape(JSON.stringify(p.before,null,2))}</pre></div><div><h3>修改后</h3><pre>${escape(JSON.stringify(p.after,null,2))}</pre></div></div>`,async()=>{if(state.w!==w||state.dirty||state.savingWorkflow===w)throw Error('请先保存当前画布，再重新生成提案');const saved=await api('proposals/'+p.id+'/confirm','POST',{});if(state.w===w)state.proposal=null;acceptWorkflowRevision(w,saved);await loadCommon();toast('修改已保存，尚未运行');},'确认修改');}
 function newContent(source,document=null,projectId=''){const contextProject=projectId||state.w?.project_id||state.c?.project_id||(state.route==='projects'?state.id:state.collectionProject[source==='workflow'?'workflow':'create']);const projects=optionsProjects(),fresh=projects.length===0;modal(source==='workflow'?'新建工作流':'新建对话',select('所属项目','project_id',[...projects,['__new__','同时新建项目']],fresh?'__new__':projects.some(p=>p[0]===contextProject)?contextProject:projects[0][0])+`<div id="new-project-field" ${fresh?'':'hidden'}>${input('新项目名称','new_project_name','我的创作项目')}</div>`+input('名称','name',document?.name||'','text','required'),async b=>{let pid=b.project_id;if(pid==='__new__')pid=(await api('projects','POST',{name:b.new_project_name,visibility:'team'})).id;const c=await api(source==='workflow'?'workflows':'chats','POST',{project_id:pid,...(source==='workflow'?{name:b.name,...(document?{document:{...document,name:b.name}}:{})}:{title:b.name})});await loadCommon();goto(source==='workflow'?'workflow':'create',c.id);});$('#project_id').onchange=e=>$('#new-project-field').hidden=e.target.value!=='__new__';}
 function importWorkflow(asNew=false){const w=state.w;if(!asNew)applyNodeForm();modal(asNew?'从 JSON 新建工作流':'导入工作流 JSON',`<p>选择 JSON 文件，或粘贴完整配置。</p><input type="file" id="workflow-file" accept="application/json,.json">${area('完整配置','workflow-json',asNew?'':JSON.stringify(state.w.document,null,2),'rows="15" spellcheck="false"')}<p class="note">导入不执行任务。模型与资产编号须属于本团队。</p>`,async b=>{let doc;try{doc=JSON.parse(b['workflow-json']);}catch{throw Error('JSON 格式有误');}if(asNew){if(doc.schema_version!=='1.0'||!Array.isArray(doc.nodes))throw Error('请选择有效工作流 JSON');setTimeout(()=>newContent('workflow',doc),0);}else await applyWorkflowJson(w,doc);},asNew?'下一步：选择项目':'应用到画布');}
@@ -457,7 +521,7 @@ document.addEventListener('click',async e=>{
     if(a==='chat-restore'){const last=[...state.c.messages].reverse().find(m=>m.role==='user'&&m.config);if(!last)return;state.activeChat=null;delete state.chatConfigs[state.c.id+'/'+last.config.agent];restoreChatSettings(state.c,true);$('#chat-settings').innerHTML=chatSettings();$('#chat-prompt').value=last.text;bindForms();toast('已恢复输入和配置，请确认后发送');return;}
     if(await studioUI.handle(a,button))return;
     if(await documentUI.handle(a,button))return;
-    if(a==='chat-reference-preview')return openChatReferencePreview(x);
+    if(a==='media-preview')return openMediaPreview(x);
     if(a==='chat-reference-library')return selectChatReferences();
     if(a==='chat-reference-remove'){
       if(!state.c?.can_edit||state.referenceUpload||['queued','running'].includes(state.c.job?.status))return;

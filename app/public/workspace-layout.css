@@ -57,9 +57,14 @@ body .main .btn:where(:not(.primary,.active,.danger,.ghost)){color:var(--seconda
 .main .message-references{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;max-width:472px}
 .main .message-reference{flex:none;width:112px;aspect-ratio:1;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .main .message-reference :is(img,video){display:block;width:100%;height:100%;object-fit:cover}
-.chat-reference-preview{display:block;width:100%;height:100%;padding:0;border-radius:inherit;cursor:zoom-in}
-.chat-reference-preview img{display:block}
-.chat-reference-preview:focus-visible{outline-offset:-3px}
+.media-preview-trigger{position:relative;display:block;width:100%;padding:0;border-radius:8px;cursor:zoom-in}
+.media-preview-trigger img{display:block}
+.media-preview-trigger:focus-visible{outline-offset:-3px}
+.message-reference .media-preview-trigger{height:100%;border-radius:inherit}
+.project-output-card .media-preview-trigger{height:100%;border-radius:0}
+.project-output-card .media-preview-trigger :is(img,video){width:100%;height:100%;object-fit:cover}
+.video-preview-trigger{cursor:pointer}
+.media-preview-play{position:absolute;top:50%;left:50%;translate:-50% -50%;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#000a;color:white;pointer-events:none}
 .audio-reference-preview{display:flex;align-items:center;justify-content:center;gap:4px;min-height:48px;font-size:12px;color:var(--accent);background:var(--accent-tint);border-radius:6px;cursor:pointer}
 .attachment-option[hidden]{display:none}
 .main .message .output-media{max-width:640px}
@@ -164,11 +169,14 @@ dialog{max-height:calc(100dvh - 48px);overflow:hidden;border-radius:14px}
 dialog>#modal-form{display:flex;flex-direction:column;max-height:calc(100dvh - 50px)}
 dialog header,dialog footer{flex:none}
 dialog .dialog-body{min-height:0;max-height:none;overflow-y:auto;overscroll-behavior-y:contain}
-#reference-preview-dialog{width:max-content;max-width:calc(100vw - 24px)}
-#reference-preview-dialog header{gap:12px}
-#reference-preview-dialog h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#reference-preview-dialog img{display:block;max-width:100%;max-height:calc(100dvh - 148px);margin:auto;object-fit:contain}
-#reference-preview-dialog audio{display:block;max-width:100%}
+#media-preview-dialog{width:max-content;max-width:calc(100vw - 24px)}
+#media-preview-dialog:has(video){width:min(900px,calc(100vw - 24px))}
+#media-preview-dialog>form{display:flex;flex-direction:column;max-height:inherit}
+#media-preview-dialog header{gap:12px}
+#media-preview-dialog h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#media-preview-dialog :is(img,video){display:block;max-width:100%;max-height:calc(100dvh - 148px);margin:auto;object-fit:contain}
+#media-preview-dialog video{width:100%;background:#000}
+#media-preview-dialog audio{display:block;max-width:100%}
 :is(.main,.sidebar,.create-hiprompt,.create-settings,.chat-feed,.canvas-scroller,.node-library,.workflow-side-content,#job-panel,.dialog-body,.workflow-more-content,.table-scroll,.chat-reference-list){scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 75%,transparent) transparent}
 @media(min-width:761px) and (max-width:1100px){
   :root{--nav:76px}

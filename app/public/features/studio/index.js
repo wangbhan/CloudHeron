@@ -1,5 +1,5 @@
 export function createStudioFeature(ui){
-  const {state,$,escape:esc,contextPicker,head,btn,input,select,area,modal,api,loadCommon,render,toast,modelOptions,mediaList,jobPanel,optionsProjects,goto}=ui;
+  const {state,$,escape:esc,contextPicker,head,btn,input,select,area,modal,api,loadCommon,render,toast,modelOptions,mediaList,jobPanel,refreshJobAssets,optionsProjects,goto}=ui;
   let timer=null,selection=new Set(),selectionOwner='',lastPlan='';
   function syncSelection(){const c=state.creation;if(!c)return;if(selectionOwner!==c.id){selectionOwner=c.id;lastPlan='';selection=new Set(c.document.cards.map((_,i)=>i));}if(c.job?.source==='creation_plan'&&c.job.status==='completed'&&lastPlan!==c.job.id){selection=new Set(c.document.cards.map((_,i)=>i));lastPlan=c.job.id;}selection=new Set([...selection].filter(i=>i<c.document.cards.length));}
   const checked=()=>[...selection].sort((a,b)=>a-b);
@@ -42,7 +42,21 @@ export function createStudioFeature(ui){
     if($('#studio-model'))$('#studio-model').onchange=e=>{state.creation.document.model_id=e.target.value;$('#studio-batch-bar').outerHTML=batchBar();};
     const form=$('#studio-form');if(form)form.onsubmit=async e=>{e.preventDefault();try{await save();toast('创作进度已保存');}catch(e){$('#studio-error').textContent=e.message;}};
     if($('#studio-kind'))$('#studio-kind').onchange=async()=>{const d=readForm();state.creation.name=d.name;state.creation.document={...d,size:d.kind==='video'?'1280x720':'1024x1024',model_id:''};await ui.redraw();};
-    if(active()){const cid=state.creation.id;timer=setTimeout(async()=>{try{const latest=await api('creations/'+cid);if(state.route!=='studio'||state.creation?.id!==cid)return;state.creation=latest;$('#studio-batch-bar').outerHTML=batchBar();if(['queued','running'].includes(latest.job?.status)){$('#studio-progress').innerHTML=jobPanel(latest.job);bind();}else{await loadCommon();await render();}}catch(e){if($('#studio-error'))$('#studio-error').textContent=e.message;}},1500);}
+    if(active()){
+      const cid=state.creation.id;
+      timer=setTimeout(async()=>{
+        try{
+          const latest=await api('creations/'+cid);
+          const running=['queued','running'].includes(latest.job?.status);
+          if(running)await refreshJobAssets(latest.job);
+          if(state.route!=='studio'||state.creation?.id!==cid)return;
+          state.creation=latest;
+          $('#studio-batch-bar').outerHTML=batchBar();
+          if(running){$('#studio-progress').innerHTML=jobPanel(latest.job);bind();}
+          else{await loadCommon();await render();}
+        }catch(e){if($('#studio-error'))$('#studio-error').textContent=e.message;}
+      },1500);
+    }
   }
   return {page,handle,bind};
 }
